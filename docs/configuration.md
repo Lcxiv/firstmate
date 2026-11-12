@@ -218,7 +218,7 @@ Shared captain preferences that apply across secondmate domains live only in the
 
 `data/standards.md` is an optional private file of fleet-wide coding standards in a home's `data/`.
 A primary home's copy reaches every secondmate home as a read-only declared shared data file under the propagation contract owned by [`secondmate-provisioning`](../.agents/skills/secondmate-provisioning/SKILL.md), and a home without the file sees no change and no diagnostic.
-It is never inlined into a config reread message, and it joins neither the session-start digest nor the startup-memory budget below.
+It joins neither the session-start digest nor the startup-memory budget below.
 
 ## Operational learnings (data/learnings.md)
 
@@ -418,7 +418,7 @@ On that signature only, `fm-fleet-sync.sh` retries the fetch with a bounded wait
 It never removes a live lock, leaves any other failure shape untouched, and prints every wait, retry, and removal to stderr plus a one-line `recovered:` summary to stdout on success so that this session-start relay still surfaces the recovery.
 The same deferred network stage performs guarded tracked-file sync and propagates declared inherited local material into each validated live home under that sequencing contract.
 Local routes use direct guarded filesystem operations, while remote routes delegate sync and allowlisted transfer through their configured SSH host without probing any unconfigured fleet.
-It emits `SECONDMATE_SYNC:` only when a home was skipped for an actionable sync reason, inheritance failed, or a divergent copy of a shared data file was quarantined.
+It emits `SECONDMATE_SYNC:` only when a home was skipped for an actionable sync reason, inheritance failed, a divergent copy of a shared data file was quarantined, or a remote code root left out a shared data file it does not declare yet.
 When a running home advances and its loaded instruction surface (`AGENTS.md`, `bin/`, or `.agents/skills/`) changed, bootstrap sends the re-read nudge itself through the stable `fm-<id>` selector and reports the exact completed send as `BOOTSTRAP_INFO:`.
 If that send fails, bootstrap keeps an idempotent retry marker and emits `NUDGE_SECONDMATES:` with the failure reason.
 The same bootstrap run emits `SECONDMATE_LIVENESS:` only when a registered secondmate is skipped or its relaunch fails; already-live and successfully relaunched secondmates are handled silently.

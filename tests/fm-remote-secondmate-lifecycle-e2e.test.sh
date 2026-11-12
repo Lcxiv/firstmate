@@ -148,6 +148,10 @@ $command_fields
 EOF
 case "${FM_FAKE_SSH_MODE:-normal}:$command_name:$command_rel" in
   inherit-partial:fm-remote-inherit.sh:config/crew-harness) exit 255 ;;
+  inherit-standards-unknown:fm-remote-inherit.sh:data/standards.md)
+    "$FM_FAKE_REMOTE_ENTRYPOINT" "$@"
+    exit 255
+    ;;
   inherit-block:fm-remote-inherit.sh:data/captain-shared.md)
     cat > "$FM_FAKE_INHERIT_PAYLOAD"
     touch "$FM_FAKE_INHERIT_ENTERED"
@@ -691,9 +695,6 @@ pass "remote inheritance rejects incomplete and superseded payload generations"
 # Every declared shared data file gets the same receiver guarantees as
 # captain-shared.md: byte-exact, read-only, divergent bytes quarantined before
 # replacement or removal. An undeclared path stays refused.
-remote_file_mode() {
-  if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a "$1"; fi
-}
 printf '%s\n' 'Fixture rule one: prefer small functions.' > "$TMP_ROOT/standards-v1"
 printf '%s\n' 'Fixture rule two: name things plainly.' > "$TMP_ROOT/standards-v2"
 standards_v1_bytes=$(LC_ALL=C wc -c < "$TMP_ROOT/standards-v1" | tr -d ' ')
@@ -707,8 +708,8 @@ FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
   < "$TMP_ROOT/standards-v1" >/dev/null 2>&1 \
   || fail "remote receiver refused the declared standards file"
 cmp -s "$TMP_ROOT/standards-v1" "$PROTOCOL_STANDARDS" || fail "remote standards copy is not byte-exact"
-[ "$(remote_file_mode "$PROTOCOL_STANDARDS")" = 444 ] || fail "remote standards copy is not read-only"
-[ "$(remote_file_mode "$PROTOCOL_HOME/config/crew-harness")" = 600 ] \
+[ "$(fm_test_file_mode "$PROTOCOL_STANDARDS")" = 444 ] || fail "remote standards copy is not read-only"
+[ "$(fm_test_file_mode "$PROTOCOL_HOME/config/crew-harness")" = 600 ] \
   || fail "remote receiver made an inherited config item read-only like a shared data file"
 chmod u+w "$PROTOCOL_STANDARDS"
 printf '%s\n' 'Fixture local edit: keep me.' >> "$PROTOCOL_STANDARDS"
@@ -718,7 +719,7 @@ FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
   < "$TMP_ROOT/standards-v2" >/dev/null 2>&1 \
   || fail "remote receiver refused a changed standards file"
 cmp -s "$TMP_ROOT/standards-v2" "$PROTOCOL_STANDARDS" || fail "remote standards copy did not follow the primary"
-[ "$(remote_file_mode "$PROTOCOL_STANDARDS")" = 444 ] || fail "updated remote standards copy is not read-only"
+[ "$(fm_test_file_mode "$PROTOCOL_STANDARDS")" = 444 ] || fail "updated remote standards copy is not read-only"
 grep -lF 'Fixture local edit: keep me.' "$PROTOCOL_HOME"/data/standards.md.remote-quarantine-* >/dev/null 2>&1 \
   || fail "remote receiver replaced a divergent standards copy without quarantining it"
 FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
@@ -1068,7 +1069,7 @@ standards_out=$(FM_CONFIG_INHERIT_LIVE=1 remote_env "$ROOT/bin/fm-remote-inherit
 assert_contains "$standards_out" 'pushed: data/standards.md' "remote sender did not transfer standards"
 cmp -s "$PARENT/data/standards.md" "$REMOTE_HOME/data/standards.md" \
   || fail "remote standards copy is not byte-exact with the primary"
-[ "$(remote_file_mode "$REMOTE_HOME/data/standards.md")" = 444 ] || fail "remote standards copy is not read-only"
+[ "$(fm_test_file_mode "$REMOTE_HOME/data/standards.md")" = 444 ] || fail "remote standards copy is not read-only"
 assert_absent "$REMOTE_HOME/data/undeclared.md" "remote sender transferred undeclared data"
 assert_not_contains "$standards_out" 'undeclared' "remote sender offered undeclared data"
 rm -f "$PARENT/data/standards.md" "$PARENT/data/undeclared.md"
@@ -1081,8 +1082,10 @@ grep -lF 'Fixture rule one: prefer small functions.' "$REMOTE_HOME"/data/standar
   || fail "remote standards removal left no quarantined copy"
 pass "remote sender and receiver agree on standards and keep undeclared data home"
 
+# Acknowledge every open reread expectation for ios through the routed reply
+# source, taking the newest captured result by its numeric sequence.
 resolve_ios_pending() {
-  local pending_record pending_corr pending_result pending_seq
+  local pending_record pending_corr pending_result pending_seq candidate
   for pending_record in "$PARENT/state/pending-replies"/*; do
     [ -f "$pending_record" ] || continue
     [ "$(grep '^task_id=' "$pending_record" | cut -d= -f2-)" = ios ] || continue
@@ -1092,13 +1095,157 @@ resolve_ios_pending() {
       >> "$REMOTE_HOME/state/parent-replies.status"
     remote_env "$ROOT/bin/fm-procevent.sh" start "$SID" >/dev/null \
       || fail "remote reply source did not capture a concurrent inheritance acknowledgment"
-    pending_result=$(find "$PARENT/state/procevent-inbox" -name "$SID.*.result" -print | sort | tail -1)
-    pending_seq=${pending_result%.result}
-    pending_seq=${pending_seq##*.}
+    pending_seq=0
+    for candidate in "$PARENT/state/procevent-inbox/$SID".*.result; do
+      [ -f "$candidate" ] || continue
+      candidate=${candidate%.result}
+      candidate=${candidate##*.}
+      [ "$candidate" -le "$pending_seq" ] || pending_seq=$candidate
+    done
+    pending_result="$PARENT/state/procevent-inbox/$SID.$pending_seq.result"
     remote_env "$ROOT/bin/fm-procevent-remote-reply.sh" handle ios "$pending_seq" "$pending_result" >/dev/null \
       || fail "concurrent inheritance acknowledgment was not ingested"
   done
 }
+
+# A declared shared data file is tolerated only when an older receiver refuses
+# it as undeclared. Every other failure still stops the transfer: a captain file
+# without its header, a refused config item, and an unsafe destination here, and
+# an unknown transport outcome against the older receiver below.
+cat > "$PARENT/data/captain-shared.md.headerless" <<'EOF'
+no main-authoritative header here
+EOF
+mv "$PARENT/data/captain-shared.md" "$PARENT/data/captain-shared.md.kept"
+mv "$PARENT/data/captain-shared.md.headerless" "$PARENT/data/captain-shared.md"
+standards_generation=$(next_remote_generation) || fail "could not reserve a remote inheritance generation"
+standards_rc=0
+standards_out=$(remote_env "$ROOT/bin/fm-remote-inherit-push.sh" ios "$standards_generation" 2>&1) || standards_rc=$?
+[ "$standards_rc" -eq 1 ] || fail "remote sender sent shared captain preferences without their header (rc $standards_rc)"$'\n'"$standards_out"
+assert_contains "$standards_out" 'data/captain-shared.md has no valid primary-authoritative header' \
+  "remote sender did not name the headerless shared captain file"
+mv -f "$PARENT/data/captain-shared.md.kept" "$PARENT/data/captain-shared.md"
+standards_generation=$(next_remote_generation) || fail "could not reserve a remote inheritance generation"
+standards_rc=0
+standards_out=$(FM_INHERITABLE_CONFIG='crew-harness fm-test-undeclared-config' \
+  remote_env "$ROOT/bin/fm-remote-inherit-push.sh" ios "$standards_generation" 2>&1) || standards_rc=$?
+[ "$standards_rc" -eq 1 ] || fail "remote sender tolerated a receiver refusing a config item (rc $standards_rc)"$'\n'"$standards_out"
+assert_contains "$standards_out" 'error: path is not inherited material: config/fm-test-undeclared-config' \
+  "remote sender hid the receiver's config refusal"
+printf '%s\n' 'Fixture rule one: prefer small functions.' > "$PARENT/data/standards.md"
+printf '%s\n' 'Fixture rule one: prefer small functions.' > "$REMOTE_HOME/data/standards.md"
+ln "$REMOTE_HOME/data/standards.md" "$TMP_ROOT/standards-hardlink"
+standards_generation=$(next_remote_generation) || fail "could not reserve a remote inheritance generation"
+standards_rc=0
+standards_out=$(remote_env "$ROOT/bin/fm-remote-inherit-push.sh" ios "$standards_generation" 2>&1) || standards_rc=$?
+[ "$standards_rc" -eq 1 ] || fail "remote sender tolerated an unsafe shared data destination (rc $standards_rc)"$'\n'"$standards_out"
+assert_contains "$standards_out" 'error: inherited destination is hardlinked' \
+  "remote sender hid the receiver's unsafe-destination error"
+rm -f "$REMOTE_HOME/data/standards.md" "$TMP_ROOT/standards-hardlink"
+pass "remote sender still fails closed on every shared data failure except an undeclared file"
+
+# A remote code root older than a declared shared data file must not fail the
+# transfer. The older root here is the newest first-parent revision whose
+# declaration lacks data/standards.md, resolved from history so it stays older
+# both before and after this change reaches the default branch. Its receiver
+# and the declaration that receiver derives its allowlist from replace this
+# fixture root's copies; every other remote-side file is unchanged between them.
+legacy_inherit_root() {
+  local rev dir
+  for rev in $(git -C "$ROOT" rev-list --first-parent --max-count=50 HEAD); do
+    dir="$TMP_ROOT/legacy-root-$rev"
+    mkdir -p "$dir"
+    git -C "$ROOT" archive "$rev" bin | tar -x -C "$dir" || return 1
+    if ! bash -c '. "$1"; fm_config_inherit_items' _ "$dir/bin/fm-config-inherit-lib.sh" 2>/dev/null \
+      | grep -qx 'data/standards.md'; then
+      printf '%s\n' "$dir"
+      return 0
+    fi
+  done
+  return 1
+}
+LEGACY_ROOT=$(legacy_inherit_root) \
+  || fail "no first-parent ancestor predates data/standards.md; fetch full history before running this test"
+for legacy_file in bin/fm-remote-inherit.sh bin/fm-config-inherit-lib.sh; do
+  cp "$LEGACY_ROOT/$legacy_file" "$REMOTE_ROOT/$legacy_file"
+done
+legacy_rc=0
+FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
+  put data/standards.md "$standards_v1_bytes" "$standards_v1_hash" 9 \
+  < "$TMP_ROOT/standards-v1" > /dev/null 2> "$TMP_ROOT/legacy-refusal.err" || legacy_rc=$?
+[ "$legacy_rc" -eq 1 ] || fail "the older receiver fixture accepted standards; the case would be vacuous"
+assert_grep 'error: path is not inherited material: data/standards.md' "$TMP_ROOT/legacy-refusal.err" \
+  "the older receiver fixture refused standards for some other reason"
+
+# An unknown transport outcome around that refusal stays unknown.
+standards_generation=$(next_remote_generation) || fail "could not reserve a remote inheritance generation"
+standards_rc=0
+standards_out=$(FM_FAKE_SSH_MODE=inherit-standards-unknown \
+  remote_env "$ROOT/bin/fm-remote-inherit-push.sh" ios "$standards_generation" 2>&1) || standards_rc=$?
+[ "$standards_rc" -eq 255 ] || fail "remote sender did not keep an unknown transport outcome (rc $standards_rc)"$'\n'"$standards_out"
+pass "an unknown transport outcome around an older receiver's refusal stays unknown"
+
+# legacy_converge <label>: one config push, one startup sweep, and one launch
+# against the older receiver, each changing a config item and the shared
+# captain preferences so something lands and a reread nudge is owed.
+legacy_converge() {
+  local label=$1 out
+  printf '%s harness\n' "$label" > "$PARENT/config/crew-harness"
+  { shared_captain_fixture_header; printf '%s push preference\n' "$label"; } > "$PARENT/data/captain-shared.md"
+  out=$(remote_env "$ROOT/bin/fm-config-push.sh" 2>&1) \
+    || fail "$label: config push failed against an older receiver"$'\n'"$out"
+  assert_contains "$out" 'config-reread: sent' "$label: config push withheld the reread nudge"
+  [ "$(cat "$REMOTE_HOME/config/crew-harness")" = "$label harness" ] \
+    || fail "$label: config push did not deliver inherited config to an older receiver"
+  [ "$(tail -1 "$REMOTE_HOME/data/captain-shared.md")" = "$label push preference" ] \
+    || fail "$label: config push did not deliver shared captain preferences to an older receiver"
+  assert_absent "$REMOTE_HOME/data/standards.md" "$label: an older receiver gained a standards file"
+  LEGACY_PUSH_OUT=$out
+  resolve_ios_pending
+
+  printf '%s boot harness\n' "$label" > "$PARENT/config/crew-harness"
+  { shared_captain_fixture_header; printf '%s boot preference\n' "$label"; } > "$PARENT/data/captain-shared.md"
+  out=$(remote_env "$ROOT/bin/fm-bootstrap.sh" 2>&1) \
+    || fail "$label: startup sweep failed against an older receiver"$'\n'"$out"
+  assert_not_contains "$out" 'remote inheritance failed' "$label: startup sweep treated an older receiver as a failed transfer"
+  [ "$(cat "$REMOTE_HOME/config/crew-harness")" = "$label boot harness" ] \
+    || fail "$label: startup sweep did not converge inherited config on an older receiver"
+  [ "$(tail -1 "$REMOTE_HOME/data/captain-shared.md")" = "$label boot preference" ] \
+    || fail "$label: startup sweep did not converge shared captain preferences on an older receiver"
+  assert_absent "$NUDGE_MARKER" "$label: startup sweep withheld the reread nudge after an older receiver"
+  LEGACY_BOOT_OUT=$out
+  resolve_ios_pending
+
+  out=$(remote_env "$ROOT/bin/fm-spawn.sh" ios --secondmate 2>&1) \
+    || fail "$label: launch was refused against an older receiver"$'\n'"$out"
+  LEGACY_SPAWN_OUT=$out
+}
+shared_captain_fixture_header() {
+  cat <<'EOF'
+# Shared captain preferences
+This file is main-authoritative and maintained by the main firstmate.
+It is read-only in secondmate homes and must not be edited there.
+Changes return through a marked status document pointer.
+EOF
+}
+
+rm -f "$PARENT/data/standards.md"
+legacy_converge 'legacy-absent'
+assert_not_contains "$LEGACY_PUSH_OUT" 'standards.md' "an older receiver's standards absence was not silent in a config push"
+assert_not_contains "$LEGACY_BOOT_OUT" 'SECONDMATE_SYNC: secondmate ios' "an older receiver's standards absence was not silent at startup"
+assert_not_contains "$LEGACY_SPAWN_OUT" 'standards.md' "an older receiver's standards absence was not silent at launch"
+pass "an older remote code root converges silently when the primary has no standards file"
+
+printf '%s\n' 'Fixture rule one: prefer small functions.' > "$PARENT/data/standards.md"
+legacy_converge 'legacy-present'
+assert_contains "$LEGACY_PUSH_OUT" '  skipped: data/standards.md (' "a config push did not name the standards file an older receiver skipped"
+assert_contains "$LEGACY_BOOT_OUT" 'SECONDMATE_SYNC: secondmate ios: skipped: remote inheritance on remote-mac left out data/standards.md (' \
+  "startup did not report the standards file an older receiver skipped"
+assert_contains "$LEGACY_SPAWN_OUT" 'skipped: data/standards.md (' "launch did not report the standards file an older receiver skipped"
+pass "an older remote code root skips only a present standards file and still converges, nudges, and launches"
+
+git -C "$REMOTE_ROOT" checkout -q -- bin/fm-remote-inherit.sh bin/fm-config-inherit-lib.sh
+rm -f "$PARENT/data/standards.md"
+
 resolve_ios_pending
 
 # Structured fleet state comes from each home's own snapshot. The remote host is

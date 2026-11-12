@@ -228,6 +228,7 @@ Local secondmates retain their generation-specific local pointer contract; remot
 
 `/updatefirstmate` updates each remote code root from its own origin, then guardedly fast-forwards the persistent remote home to that code-root commit.
 Dirty, diverged, unavailable, or otherwise unsafe targets are reported and left untouched.
+The [`secondmate-provisioning` skill](../.agents/skills/secondmate-provisioning/SKILL.md) owns what a transfer does before that update when a remote code root predates a declared shared data file such as `data/standards.md`.
 
 Retire a remote second mate with the normal guarded command:
 

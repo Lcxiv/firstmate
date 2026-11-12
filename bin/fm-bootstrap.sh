@@ -619,6 +619,11 @@ secondmate_sync() {
     if inherit_out=$(FM_CONFIG_INHERIT_LIVE=1 \
       "$SCRIPT_DIR/fm-remote-inherit-push.sh" "$id" "$remote_generation" 2>&1); then
       if printf '%s\n' "$inherit_out" | grep -Eq '^(pushed|removed):'; then nudge_needed=1; fi
+      # An item the remote code root does not declare yet was skipped while
+      # the rest converged; name it so the stale file is not silent.
+      printf '%s\n' "$inherit_out" | sed -n 's/^skipped: //p' | while IFS= read -r skipped; do
+        echo "SECONDMATE_SYNC: secondmate $id: skipped: remote inheritance on $remote_host left out $skipped"
+      done
     else
       echo "SECONDMATE_SYNC: secondmate $id: skipped: remote inheritance failed on $remote_host: $(first_line "$inherit_out")"
       converged=0

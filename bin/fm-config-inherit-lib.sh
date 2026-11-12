@@ -48,26 +48,28 @@
 # bin/fm-remote-inherit.sh (receiver, executing inside the remote home) both
 # derive their item set from fm_config_inherit_items rather than restating it,
 # so a new inheritable item cannot be accepted by one side and refused by the
-# other. A local and remote code root that disagree about this list must be
-# reconciled by the ordinary remote sync/update path before the transfer
-# succeeds; there is no separate allowlist version negotiation.
+# other. A remote code root that does not declare a config item still fails the
+# transfer until the ordinary remote sync/update path reconciles the two roots.
+# A shared data file it does not declare is the one tolerated gap, handled by
+# the sender as the secondmate-provisioning skill states; there is no separate
+# allowlist version negotiation.
 #
 # shellcheck source=bin/fm-startup-memory-budget-lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm-startup-memory-budget-lib.sh"
 
 # The declared shared data files (space-separated, data-dir-relative), in
-# propagation order. Every entry gets the same guarantees: a byte-exact copy
-# that is read-only between runs, quarantine of a divergent local copy rather
-# than a silent overwrite, and primary absence mirrored downstream. None is a
-# config item, so none is ever inlined into a config reread instruction. There
-# is deliberately no shared learnings file.
+# propagation order. The secondmate-provisioning skill owns their propagation
+# contract. There is deliberately no shared learnings file.
 FM_SHARED_DATA_FILES="captain-shared.md standards.md"
 FM_SHARED_DATA_MODE="444"
-# captain-shared.md alone additionally requires a main-authoritative header.
 FM_SHARED_CAPTAIN_FILE="captain-shared.md"
-# The established name for the same read-only mode, kept for existing callers.
-# shellcheck disable=SC2034
-FM_SHARED_CAPTAIN_MODE=$FM_SHARED_DATA_MODE
+
+# The receiver's refusal of a path outside fm_config_inherit_items, printed as
+# "error: <this>". This is wire text: every older remote code root prints exactly
+# this wording, and the sender recognizes that refusal by it, so never change it.
+fm_inherit_undeclared_refusal() {  # <rel>
+  printf 'path is not inherited material: %s\n' "$1"
+}
 
 # The declared inheritable set (space-separated, config-dir-relative item paths).
 # Extend here to inherit more of the primary's local config; override via the
@@ -236,6 +238,12 @@ shared_captain_header_valid() {
   case "$head" in *"marked status"*|*"document pointer"*) ;; *) return 1 ;; esac
 }
 
+# True when <path> may be published as the shared data file <file>: only
+# captain-shared.md must carry the main-authoritative header.
+fm_shared_data_header_ok() {  # <file> <path>
+  [ "$1" != "$FM_SHARED_CAPTAIN_FILE" ] || shared_captain_header_valid "$2"
+}
+
 shared_data_dir_safe() {
   local dir=$1
   [ -n "$dir" ] || return 1
@@ -333,8 +341,8 @@ copy_shared_data_file() {
 }
 
 # propagate_shared_data_file <src-data-dir> <dest-data-dir> <file>
-# Converge one declared shared data file under the contract stated at
-# FM_SHARED_DATA_FILES. Stdout carries only a SECONDMATE_SYNC quarantine
+# Converge one declared shared data file under the secondmate-provisioning
+# contract. Stdout carries only a SECONDMATE_SYNC quarantine
 # diagnostic; errors go to stderr and FM_CONFIG_INHERIT_REPORT like config items.
 propagate_shared_data_file() {
   local src_data=$1 dest_data=$2 file=$3 rel src dest src_hash dest_hash dest_parent dest_home quarantine reason rc
@@ -355,7 +363,7 @@ propagate_shared_data_file() {
       record_inheritable_config_result "$rel" error "$reason"
       return 1
     fi
-    if [ "$file" = "$FM_SHARED_CAPTAIN_FILE" ] && ! shared_captain_header_valid "$src"; then
+    if ! fm_shared_data_header_ok "$file" "$src"; then
       reason="primary source header missing required main-authoritative warning"
       warn_inheritable_config_error "$rel" "$src" "$reason"
       record_inheritable_config_result "$rel" error "$reason"

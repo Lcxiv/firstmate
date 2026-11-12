@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behavior tests for primary-authoritative shared captain-preference inheritance.
+# Behavior tests for primary-authoritative shared data file inheritance.
 #
 # The shared surface is the declared shared data files, data/captain-shared.md
 # and data/standards.md; data/captain.md and data/learnings.md remain
@@ -16,14 +16,6 @@ BASE_PATH=${FM_TEST_BASE_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}
 TMP_ROOT=$(fm_test_tmproot fm-shared-captain)
 
 fm_git_identity fmtest fmtest@example.invalid
-
-file_mode() {
-  if [ "$(uname)" = Darwin ]; then
-    stat -f %Lp "$1" 2>/dev/null
-  else
-    stat -c %a "$1" 2>/dev/null
-  fi
-}
 
 shared_header() {
   cat <<'EOF'
@@ -56,8 +48,8 @@ new_home_pair() {
 
 assert_shared_readonly() {
   local path=$1
-  [ "$(file_mode "$path")" = "$FM_SHARED_CAPTAIN_MODE" ] \
-    || fail "$path mode should be $FM_SHARED_CAPTAIN_MODE, got $(file_mode "$path")"
+  [ "$(fm_test_file_mode "$path")" = "$FM_SHARED_DATA_MODE" ] \
+    || fail "$path mode should be $FM_SHARED_DATA_MODE, got $(fm_test_file_mode "$path")"
 }
 
 assert_secondmate_write_fails() {
@@ -101,7 +93,7 @@ test_drift_quarantine_collision_and_repeated_convergence() {
   second=${rec#*|}
   write_shared "$primary/data/captain-shared.md" "shared v2"
   write_shared "$second/data/captain-shared.md" "local drift"
-  chmod "$FM_SHARED_CAPTAIN_MODE" "$second/data/captain-shared.md"
+  chmod "$FM_SHARED_DATA_MODE" "$second/data/captain-shared.md"
   hash=$(fm_inherit_sha256 "$second/data/captain-shared.md")
   collision="$second/data/.captain-shared.md.quarantine.20260102T030405Z.$hash"
   printf '%s\n' "preexisting different artifact" > "$collision"
@@ -146,7 +138,7 @@ test_missing_source_mirrors_absence_without_losing_local_bytes() {
   primary=${rec%%|*}
   second=${rec#*|}
   write_shared "$second/data/captain-shared.md" "orphaned local shared file"
-  chmod "$FM_SHARED_CAPTAIN_MODE" "$second/data/captain-shared.md"
+  chmod "$FM_SHARED_DATA_MODE" "$second/data/captain-shared.md"
 
   out=$(propagate_secondmate_inheritance "$primary" "$second")
 
@@ -191,14 +183,14 @@ test_unsafe_artifacts_and_failure_restore_readonly_mode() {
   rm -f "$second/data/captain-shared.md" "$other"
 
   write_shared "$second/data/captain-shared.md" "permission drift"
-  chmod "$FM_SHARED_CAPTAIN_MODE" "$second/data/captain-shared.md"
-  before_mode=$(file_mode "$second/data/captain-shared.md")
+  chmod "$FM_SHARED_DATA_MODE" "$second/data/captain-shared.md"
+  before_mode=$(fm_test_file_mode "$second/data/captain-shared.md")
   chmod 500 "$second/data"
   err="$TMP_ROOT/restore-readonly.err"
   propagate_secondmate_inheritance "$primary" "$second" >/dev/null 2>"$err"; rc=$?
   chmod 700 "$second/data"
   [ "$rc" -ne 0 ] || fail "unwritable destination directory should make quarantine fail"
-  [ "$(file_mode "$second/data/captain-shared.md")" = "$before_mode" ] \
+  [ "$(fm_test_file_mode "$second/data/captain-shared.md")" = "$before_mode" ] \
     || fail "failed quarantine did not restore read-only mode"
   assert_grep "failed to quarantine divergent destination" "$err" \
     "recoverable failure should explain quarantine failure"
@@ -356,7 +348,7 @@ EOF
     printf 'home=%s\n' "$sm"
   } > "$home/state/sm.meta"
   write_shared "$sm/data/captain-shared.md" "old shared bytes"
-  chmod "$FM_SHARED_CAPTAIN_MODE" "$sm/data/captain-shared.md"
+  chmod "$FM_SHARED_DATA_MODE" "$sm/data/captain-shared.md"
   write_shared "$data_override/captain-shared.md" "changed override shared bytes"
 
   out=$(PATH="$BASE_PATH" FM_HOME="$home" FM_ROOT_OVERRIDE="$root" \
@@ -455,7 +447,7 @@ test_standards_local_edit_is_quarantined_not_lost() {
     || fail "could not seed the secondmate standards copy"
   chmod u+w "$second/data/standards.md"
   printf '%s\n' "Fixture local edit: keep me." >> "$second/data/standards.md"
-  chmod "$FM_SHARED_CAPTAIN_MODE" "$second/data/standards.md"
+  chmod "$FM_SHARED_DATA_MODE" "$second/data/standards.md"
 
   out=$(propagate_secondmate_inheritance "$primary" "$second" 2>/dev/null)
 
@@ -479,7 +471,7 @@ test_standards_primary_absence_is_mirrored() {
   primary=${rec%%|*}
   second=${rec#*|}
   printf '%s\n' "$STANDARDS_V1" > "$second/data/standards.md"
-  chmod "$FM_SHARED_CAPTAIN_MODE" "$second/data/standards.md"
+  chmod "$FM_SHARED_DATA_MODE" "$second/data/standards.md"
   report="$TMP_ROOT/standards-absent.report"
 
   out=$(FM_CONFIG_INHERIT_REPORT="$report" propagate_secondmate_inheritance "$primary" "$second" 2>/dev/null)

@@ -5,10 +5,11 @@
 # The item set is derived from the ONE declared owner
 # (fm_config_inherit_items in bin/fm-config-inherit-lib.sh), the same declaration
 # the receiving bin/fm-remote-inherit.sh enforces, so the two implementations in
-# one code revision cannot drift silently. Different local and remote revisions
-# fail closed as documented by that owner. FM_CONFIG_INHERIT_LIVE=1 marks a live
-# convergence push into an already-running home and skips session-scoped items,
-# exactly as the local propagation path does.
+# one code revision cannot drift silently. A remote code root from a different
+# revision that refuses a config item fails the transfer closed; one that does
+# not declare a shared data file yet is tolerated as described at apply() below.
+# FM_CONFIG_INHERIT_LIVE=1 marks a live convergence push into an already-running
+# home and skips session-scoped items, exactly as the local propagation path does.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,6 +44,34 @@ EMPTY="$TMP/empty"
 : > "$EMPTY"
 EMPTY_HASH=$(sha256_file "$EMPTY") || die "cannot hash empty inheritance payload"
 
+# apply <put|absent> <rel> <bytes> <sha256> <payload-file>
+# Run one receiver command. An older remote code root refuses a shared data file
+# its own declaration predates with exactly the fm_inherit_undeclared_refusal
+# line and exit 1, before it touches anything. That one refusal, for a shared
+# data file only, is matched narrowly on its existing wire text: an absence
+# probe is then a silent no-op, because that home never managed the file, and a
+# put is skipped with an item-scoped notice so the rest of the transfer lands.
+# Every other failure, including unsafe paths, digest, generation, quarantine,
+# and transport, keeps its exit status and stops the transfer.
+apply() {
+  local command=$1 rel=$2 bytes=$3 hash=$4 payload=$5 rc=0
+  if [ "$command" = put ]; then
+    "$SCRIPT_DIR/fm-on.sh" --stdin "$ID" fm-remote-inherit.sh put "$rel" "$bytes" "$hash" "$GENERATION" \
+      < "$payload" 2> "$TMP/stderr" || rc=$?
+  else
+    "$SCRIPT_DIR/fm-on.sh" "$ID" fm-remote-inherit.sh absent "$rel" "$bytes" "$hash" "$GENERATION" \
+      < "$payload" 2> "$TMP/stderr" || rc=$?
+  fi
+  if [ "$rc" -eq 1 ] && fm_config_inherit_shared_data_rel "$rel" \
+    && grep -Fqx -- "error: $(fm_inherit_undeclared_refusal "$rel")" "$TMP/stderr"; then
+    [ "$command" = absent ] \
+      || printf 'skipped: %s (the remote code root does not declare it yet; /updatefirstmate updates that code root)\n' "$rel" >&2
+    return 0
+  fi
+  cat -- "$TMP/stderr" >&2
+  return "$rc"
+}
+
 ITEMS=$(fm_config_inherit_items)
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
@@ -63,18 +92,21 @@ while IFS= read -r rel; do
   if [ -e "$source" ] || [ -L "$source" ]; then
     [ -f "$source" ] && [ ! -L "$source" ] || die "inherited source is unsafe: $source"
     [ "$(file_link_count "$source")" = 1 ] || die "inherited source is hardlinked: $source"
-    if [ "$rel" = "data/$FM_SHARED_CAPTAIN_FILE" ]; then
-      shared_captain_header_valid "$source" || die "shared captain preferences have no valid primary-authoritative header"
-    fi
+    case "$rel" in
+      data/*)
+        fm_shared_data_header_ok "${rel#data/}" "$source" \
+          || die "shared data file $rel has no valid primary-authoritative header"
+        ;;
+    esac
     snapshot="$TMP/$(printf '%s' "$rel" | tr '/' '_')"
     cp -p -- "$source" "$snapshot" || die "cannot snapshot inherited source: $source"
     [ -f "$snapshot" ] && [ ! -L "$snapshot" ] || die "inherited source snapshot is unsafe: $source"
     bytes=$(LC_ALL=C wc -c < "$snapshot" | tr -d ' ')
     hash=$(sha256_file "$snapshot") || die "cannot hash inherited source: $source"
-    "$SCRIPT_DIR/fm-on.sh" --stdin "$ID" fm-remote-inherit.sh put "$rel" "$bytes" "$hash" "$GENERATION" < "$snapshot"
+    apply put "$rel" "$bytes" "$hash" "$snapshot" || exit "$?"
   else
     # This loop's heredoc is its control stream, not remote command input.
-    "$SCRIPT_DIR/fm-on.sh" "$ID" fm-remote-inherit.sh absent "$rel" 0 "$EMPTY_HASH" "$GENERATION" < /dev/null
+    apply absent "$rel" 0 "$EMPTY_HASH" /dev/null || exit "$?"
   fi
 done <<EOF
 $ITEMS
