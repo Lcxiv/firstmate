@@ -1144,30 +1144,29 @@ rm -f "$REMOTE_HOME/data/standards.md" "$TMP_ROOT/standards-hardlink"
 pass "remote sender still fails closed on every shared data failure except an undeclared file"
 
 # A remote code root older than a declared shared data file must not fail the
-# transfer. The older root here is the newest first-parent revision whose
-# declaration lacks data/standards.md, resolved from history so it stays older
-# both before and after this change reaches the default branch. Its receiver
-# and the declaration that receiver derives its allowlist from replace this
-# fixture root's copies; every other remote-side file is unchanged between them.
-legacy_inherit_root() {
-  local rev dir
-  for rev in $(git -C "$ROOT" rev-list --first-parent --max-count=50 HEAD); do
-    dir="$TMP_ROOT/legacy-root-$rev"
-    mkdir -p "$dir"
-    git -C "$ROOT" archive "$rev" bin | tar -x -C "$dir" || return 1
-    if ! bash -c '. "$1"; fm_config_inherit_items' _ "$dir/bin/fm-config-inherit-lib.sh" 2>/dev/null \
-      | grep -qx 'data/standards.md'; then
-      printf '%s\n' "$dir"
-      return 0
-    fi
-  done
-  return 1
-}
-LEGACY_ROOT=$(legacy_inherit_root) \
-  || fail "no first-parent ancestor predates data/standards.md; fetch full history before running this test"
-for legacy_file in bin/fm-remote-inherit.sh bin/fm-config-inherit-lib.sh; do
-  cp "$LEGACY_ROOT/$legacy_file" "$REMOTE_ROOT/$legacy_file"
+# transfer. The older code root is the whole bin/ of LEGACY_INHERIT_REV, the
+# default branch just before data/standards.md was declared, so every remote
+# script runs exactly as that revision shipped it; only this fixture's own fake
+# tools carry over. That commit is permanent history, and a clone without it
+# (a shallow checkout) fails here by name instead of testing something else.
+LEGACY_INHERIT_REV=278570e68d2f27036fe1c696e2892c11a75a7d67
+git -C "$ROOT" cat-file -e "$LEGACY_INHERIT_REV^{commit}" 2>/dev/null \
+  || fail "older receiver revision $LEGACY_INHERIT_REV is not in this clone; fetch full history (fetch-depth 0) to run this suite"
+LEGACY_STAGE="$TMP_ROOT/legacy-root-$LEGACY_INHERIT_REV"
+mkdir -p "$LEGACY_STAGE"
+if ! git -C "$ROOT" archive "$LEGACY_INHERIT_REV" bin > "$TMP_ROOT/legacy-bin.tar" \
+  || ! tar -x -C "$LEGACY_STAGE" -f "$TMP_ROOT/legacy-bin.tar" \
+  || [ ! -x "$LEGACY_STAGE/bin/fm-remote-inherit.sh" ]; then
+  fail "could not materialize bin/ of older receiver revision $LEGACY_INHERIT_REV"
+fi
+for fixture_tool in "$REMOTE_ROOT"/bin/*; do
+  if [ -f "$fixture_tool" ] && [ ! -e "$ROOT/bin/${fixture_tool##*/}" ]; then
+    cp -p "$fixture_tool" "$LEGACY_STAGE/bin/" || fail "could not carry fixture tool $fixture_tool into the older code root"
+  fi
 done
+if ! mv "$REMOTE_ROOT/bin" "$TMP_ROOT/current-remote-bin" || ! mv "$LEGACY_STAGE/bin" "$REMOTE_ROOT/bin"; then
+  fail "could not install the older code root's bin/"
+fi
 legacy_rc=0
 FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
   put data/standards.md "$standards_v1_bytes" "$standards_v1_hash" 9 \
@@ -1243,7 +1242,11 @@ assert_contains "$LEGACY_BOOT_OUT" 'SECONDMATE_SYNC: secondmate ios: skipped: re
 assert_contains "$LEGACY_SPAWN_OUT" 'skipped: data/standards.md (' "launch did not report the standards file an older receiver skipped"
 pass "an older remote code root skips only a present standards file and still converges, nudges, and launches"
 
-git -C "$REMOTE_ROOT" checkout -q -- bin/fm-remote-inherit.sh bin/fm-config-inherit-lib.sh
+if ! rm -rf -- "${REMOTE_ROOT:?}/bin" || ! mv "$TMP_ROOT/current-remote-bin" "$REMOTE_ROOT/bin"; then
+  fail "could not restore the current code root's bin/"
+fi
+[ -z "$(git -C "$REMOTE_ROOT" status --porcelain)" ] \
+  || fail "the remote code root did not return to its fixture commit after the older-receiver cases"
 rm -f "$PARENT/data/standards.md"
 
 resolve_ios_pending
