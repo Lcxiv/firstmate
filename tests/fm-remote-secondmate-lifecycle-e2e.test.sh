@@ -688,6 +688,55 @@ cmp -s "$TMP_ROOT/inherit-complete" "$PROTOCOL_HOME/config/crew-harness" \
   || fail "superseded inheritance replaced the current payload"
 pass "remote inheritance rejects incomplete and superseded payload generations"
 
+# Every declared shared data file gets the same receiver guarantees as
+# captain-shared.md: byte-exact, read-only, divergent bytes quarantined before
+# replacement or removal. An undeclared path stays refused.
+remote_file_mode() {
+  if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a "$1"; fi
+}
+printf '%s\n' 'Fixture rule one: prefer small functions.' > "$TMP_ROOT/standards-v1"
+printf '%s\n' 'Fixture rule two: name things plainly.' > "$TMP_ROOT/standards-v2"
+standards_v1_bytes=$(LC_ALL=C wc -c < "$TMP_ROOT/standards-v1" | tr -d ' ')
+standards_v1_hash=$(sha256_file "$TMP_ROOT/standards-v1")
+standards_v2_bytes=$(LC_ALL=C wc -c < "$TMP_ROOT/standards-v2" | tr -d ' ')
+standards_v2_hash=$(sha256_file "$TMP_ROOT/standards-v2")
+empty_payload_hash=$(sha256_file /dev/null)
+PROTOCOL_STANDARDS="$PROTOCOL_HOME/data/standards.md"
+FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
+  put data/standards.md "$standards_v1_bytes" "$standards_v1_hash" 1 \
+  < "$TMP_ROOT/standards-v1" >/dev/null 2>&1 \
+  || fail "remote receiver refused the declared standards file"
+cmp -s "$TMP_ROOT/standards-v1" "$PROTOCOL_STANDARDS" || fail "remote standards copy is not byte-exact"
+[ "$(remote_file_mode "$PROTOCOL_STANDARDS")" = 444 ] || fail "remote standards copy is not read-only"
+[ "$(remote_file_mode "$PROTOCOL_HOME/config/crew-harness")" = 600 ] \
+  || fail "remote receiver made an inherited config item read-only like a shared data file"
+chmod u+w "$PROTOCOL_STANDARDS"
+printf '%s\n' 'Fixture local edit: keep me.' >> "$PROTOCOL_STANDARDS"
+chmod 444 "$PROTOCOL_STANDARDS"
+FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
+  put data/standards.md "$standards_v2_bytes" "$standards_v2_hash" 2 \
+  < "$TMP_ROOT/standards-v2" >/dev/null 2>&1 \
+  || fail "remote receiver refused a changed standards file"
+cmp -s "$TMP_ROOT/standards-v2" "$PROTOCOL_STANDARDS" || fail "remote standards copy did not follow the primary"
+[ "$(remote_file_mode "$PROTOCOL_STANDARDS")" = 444 ] || fail "updated remote standards copy is not read-only"
+grep -lF 'Fixture local edit: keep me.' "$PROTOCOL_HOME"/data/standards.md.remote-quarantine-* >/dev/null 2>&1 \
+  || fail "remote receiver replaced a divergent standards copy without quarantining it"
+FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
+  absent data/standards.md 0 "$empty_payload_hash" 3 < /dev/null >/dev/null 2>&1 \
+  || fail "remote receiver refused to mirror standards absence"
+assert_absent "$PROTOCOL_STANDARDS" "remote receiver did not mirror primary standards absence"
+grep -lF 'Fixture rule two: name things plainly.' "$PROTOCOL_HOME"/data/standards.md.remote-quarantine-* >/dev/null 2>&1 \
+  || fail "remote receiver removed the standards copy without quarantining it"
+for undeclared in data/undeclared.md data/learnings.md; do
+  if FM_HOME="$PROTOCOL_HOME" "$REMOTE_ROOT/bin/fm-remote-inherit.sh" \
+    put "$undeclared" "$standards_v1_bytes" "$standards_v1_hash" 1 \
+    < "$TMP_ROOT/standards-v1" >/dev/null 2>&1; then
+    fail "remote receiver accepted undeclared inherited material: $undeclared"
+  fi
+  assert_absent "$PROTOCOL_HOME/$undeclared" "remote receiver wrote undeclared inherited material: $undeclared"
+done
+pass "remote receiver applies the shared data file guarantees to standards and refuses undeclared paths"
+
 # Add one local route to prove mixed fleets remain parseable and projected.
 mkdir -p "$LOCAL_HOME/data" "$LOCAL_HOME/state" "$LOCAL_HOME/config" "$LOCAL_HOME/projects" "$LOCAL_HOME/bin"
 printf 'local\n' > "$LOCAL_HOME/.fm-secondmate-home"
@@ -1003,6 +1052,34 @@ CONFIG_RESULT="$PARENT/state/procevent-inbox/$SID.3.result"
 remote_env "$ROOT/bin/fm-procevent-remote-reply.sh" handle ios 3 "$CONFIG_RESULT" >/dev/null \
   || fail "remote config reread acknowledgement was not ingested"
 pass "remote inherited config retains and retries a failed live reread nudge"
+
+# The sender derives the same declared list: a primary standards file crosses
+# the route and its removal is mirrored, while undeclared data never travels.
+# The sender is driven directly so no reread nudge or reply expectation is queued.
+next_remote_generation() {
+  bash -c '. "$1"; fm_remote_inherit_generation_next "$2" ios' _ \
+    "$ROOT/bin/fm-secondmate-nudge-lib.sh" "$PARENT/state"
+}
+printf '%s\n' 'Fixture rule one: prefer small functions.' > "$PARENT/data/standards.md"
+printf '%s\n' 'Fixture undeclared data stays home.' > "$PARENT/data/undeclared.md"
+standards_generation=$(next_remote_generation) || fail "could not reserve a remote inheritance generation"
+standards_out=$(FM_CONFIG_INHERIT_LIVE=1 remote_env "$ROOT/bin/fm-remote-inherit-push.sh" ios "$standards_generation" 2>&1) \
+  || fail "remote sender failed to transfer the declared standards file"$'\n'"$standards_out"
+assert_contains "$standards_out" 'pushed: data/standards.md' "remote sender did not transfer standards"
+cmp -s "$PARENT/data/standards.md" "$REMOTE_HOME/data/standards.md" \
+  || fail "remote standards copy is not byte-exact with the primary"
+[ "$(remote_file_mode "$REMOTE_HOME/data/standards.md")" = 444 ] || fail "remote standards copy is not read-only"
+assert_absent "$REMOTE_HOME/data/undeclared.md" "remote sender transferred undeclared data"
+assert_not_contains "$standards_out" 'undeclared' "remote sender offered undeclared data"
+rm -f "$PARENT/data/standards.md" "$PARENT/data/undeclared.md"
+standards_generation=$(next_remote_generation) || fail "could not reserve a remote inheritance generation"
+standards_out=$(FM_CONFIG_INHERIT_LIVE=1 remote_env "$ROOT/bin/fm-remote-inherit-push.sh" ios "$standards_generation" 2>&1) \
+  || fail "remote sender failed to mirror standards absence"$'\n'"$standards_out"
+assert_contains "$standards_out" 'removed: data/standards.md' "remote sender did not mirror standards absence"
+assert_absent "$REMOTE_HOME/data/standards.md" "remote standards copy survived primary removal"
+grep -lF 'Fixture rule one: prefer small functions.' "$REMOTE_HOME"/data/standards.md.remote-quarantine-* >/dev/null 2>&1 \
+  || fail "remote standards removal left no quarantined copy"
+pass "remote sender and receiver agree on standards and keep undeclared data home"
 
 resolve_ios_pending() {
   local pending_record pending_corr pending_result pending_seq

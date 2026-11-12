@@ -508,7 +508,7 @@ secondmate_sync() {
   # Inheritance propagation: push the primary-authoritative local inheritance
   # surface into every VALIDATED live secondmate home swept above.
   # FF_SEEN_HOMES is exactly that set, and fm-config-inherit-lib.sh owns the
-  # declared config items plus data/captain-shared.md.
+  # declared config items and shared data files.
   # After a successful push that changes allowlisted config/* for an already-
   # running home, send its literal-content reread instruction pointer so the
   # live agent does not keep applying stale defaults. Spawn/respawn already

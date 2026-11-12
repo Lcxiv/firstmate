@@ -6,8 +6,9 @@
 #   fm-remote-inherit.sh absent <allowlisted-relative-path> 0 <empty-sha256> <generation>
 #
 # Only the inherited-material allowlist is writable or removable. Writes are
-# atomic ordinary-file replacements. Divergent data/captain-shared.md bytes are
-# quarantined before replacement or removal and its converged copy is read-only.
+# atomic ordinary-file replacements. Divergent bytes of a declared shared data
+# file are quarantined before replacement or removal, and its converged copy is
+# read-only.
 set -eu
 
 FM_HOME=${FM_HOME:?FM_HOME is required}
@@ -28,7 +29,7 @@ sha256_file() {
   if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'; else sha256sum "$1" | awk '{print $1}'; fi
 }
 # Writable set, derived from the ONE declared inherited-material owner
-# (FM_INHERITABLE_CONFIG in bin/fm-config-inherit-lib.sh), so this code root's
+# (fm_config_inherit_items in bin/fm-config-inherit-lib.sh), so this code root's
 # receiver and sender cannot drift silently. This runs under the remote
 # entrypoint's fixed empty environment, so the declaration is this code root's
 # own, never something the caller can widen over SSH; a caller from a different
@@ -124,16 +125,16 @@ commit_generation() {
 
 quarantine_shared() {
   local reason=$1 quarantine stamp base n=0
-  [ "$REL" = data/captain-shared.md ] && [ -f "$DEST" ] || return 0
+  fm_config_inherit_shared_data_rel "$REL" && [ -f "$DEST" ] || return 0
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  base="$HOME_REAL/data/captain-shared.md.remote-quarantine-$stamp-$$"
+  base="$HOME_REAL/$REL.remote-quarantine-$stamp-$$"
   quarantine=$base
   while [ -e "$quarantine" ] || [ -L "$quarantine" ]; do
     n=$((n + 1))
     quarantine="$base.$n"
   done
-  cp -p -- "$DEST" "$quarantine" || die "cannot quarantine divergent shared captain preferences"
-  chmod 600 "$quarantine" || die "cannot secure shared-preference quarantine"
+  cp -p -- "$DEST" "$quarantine" || die "cannot quarantine divergent shared data file $REL"
+  chmod 600 "$quarantine" || die "cannot secure shared data quarantine"
   printf 'quarantined: %s (%s)\n' "${quarantine#"$HOME_REAL/"}" "$reason" >&2
 }
 
@@ -148,7 +149,7 @@ case "$COMMAND" in
     [ "$ACTUAL_HASH" = "$EXPECTED_HASH" ] || die "inherited material digest does not match its commitment"
     commit_generation
     if [ -f "$DEST" ] && cmp -s "$TMP" "$DEST"; then
-      [ "$REL" != data/captain-shared.md ] || chmod 444 "$DEST"
+      if fm_config_inherit_shared_data_rel "$REL"; then chmod "$FM_SHARED_DATA_MODE" "$DEST"; fi
       printf 'unchanged: %s\n' "$REL"
       exit 0
     fi
@@ -156,7 +157,7 @@ case "$COMMAND" in
     chmod 600 "$TMP" || die "cannot secure inherited material"
     mv -f -- "$TMP" "$DEST" || die "cannot publish inherited material"
     TMP=
-    [ "$REL" != data/captain-shared.md ] || chmod 444 "$DEST"
+    if fm_config_inherit_shared_data_rel "$REL"; then chmod "$FM_SHARED_DATA_MODE" "$DEST"; fi
     printf 'pushed: %s\n' "$REL"
     ;;
   absent)
