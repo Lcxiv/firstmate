@@ -5,11 +5,36 @@
 # The item set is derived from the ONE declared owner
 # (fm_config_inherit_items in bin/fm-config-inherit-lib.sh), the same declaration
 # the receiving bin/fm-remote-inherit.sh enforces, so the two implementations in
-# one code revision cannot drift silently. A remote code root from a different
-# revision that refuses a config item fails the transfer closed; one that does
-# not declare a shared data file yet is tolerated as described at apply() below.
+# one code revision cannot drift silently.
 # FM_CONFIG_INHERIT_LIVE=1 marks a live convergence push into an already-running
 # home and skips session-scoped items, exactly as the local propagation path does.
+#
+# Output, item by item in declaration order, for bin/fm-config-push.sh,
+# bin/fm-bootstrap.sh, and bin/fm-spawn.sh:
+#   stdout  one result line per item the receiver settled, relayed from it:
+#           "pushed: <rel>", "removed: <rel>", or "unchanged: <rel>"; a live
+#           push prints "unchanged: <rel>" itself for a session-scoped item.
+#   stderr  the receiver's "quarantined: <path> (<reason>)" lines and, on
+#           failure, its "error: <reason>" line; plus exactly one line,
+#           "skipped: <rel> (<reason>)", for each shared data file this sender
+#           skipped as below, which bin/fm-bootstrap.sh relays as a
+#           SECONDMATE_SYNC diagnostic.
+# Exit status is 0 once every item is settled, skipped, or tolerated as below.
+# Otherwise the transfer stops at the first failure with that failure's status,
+# where 255 is unknown completion over SSH (bin/fm-on.sh); usage errors exit 2.
+#
+# Remote code root from another revision. One that refuses a config item fails
+# the transfer until the ordinary remote sync/update path reconciles the two
+# roots. A shared data file its own declaration predates is the one tolerated
+# gap: that receiver refuses it before touching anything, with exit status 1 and
+# exactly the stderr line "error: " followed by fm_inherit_undeclared_refusal's
+# text, and this sender matches that existing wire text narrowly, for a shared
+# data file only; there is no allowlist negotiation. An absence probe so refused
+# is a silent no-op, because that home never managed the file. A put so refused
+# prints the "skipped:" line above, and the rest of the transfer continues, so
+# callers still nudge for what landed and still launch. Every other failure,
+# including unsafe paths, digest, generation, quarantine, and transport, keeps
+# its exit status.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,14 +70,8 @@ EMPTY="$TMP/empty"
 EMPTY_HASH=$(sha256_file "$EMPTY") || die "cannot hash empty inheritance payload"
 
 # apply <put|absent> <rel> <bytes> <sha256> <payload-file>
-# Run one receiver command. An older remote code root refuses a shared data file
-# its own declaration predates with exactly the fm_inherit_undeclared_refusal
-# line and exit 1, before it touches anything. That one refusal, for a shared
-# data file only, is matched narrowly on its existing wire text: an absence
-# probe is then a silent no-op, because that home never managed the file, and a
-# put is skipped with an item-scoped notice so the rest of the transfer lands.
-# Every other failure, including unsafe paths, digest, generation, quarantine,
-# and transport, keeps its exit status and stops the transfer.
+# Run one receiver command, tolerating only the older-receiver refusal of a
+# shared data file that the header describes.
 apply() {
   local command=$1 rel=$2 bytes=$3 hash=$4 payload=$5 rc=0
   if [ "$command" = put ]; then

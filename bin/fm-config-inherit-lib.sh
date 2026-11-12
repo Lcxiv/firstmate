@@ -48,11 +48,8 @@
 # bin/fm-remote-inherit.sh (receiver, executing inside the remote home) both
 # derive their item set from fm_config_inherit_items rather than restating it,
 # so a new inheritable item cannot be accepted by one side and refused by the
-# other. A remote code root that does not declare a config item still fails the
-# transfer until the ordinary remote sync/update path reconciles the two roots.
-# A shared data file it does not declare is the one tolerated gap, handled by
-# the sender as the secondmate-provisioning skill states; there is no separate
-# allowlist version negotiation.
+# other. The sender's header owns what a transfer does when a remote code root
+# from another revision declares a different list.
 #
 # shellcheck source=bin/fm-startup-memory-budget-lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm-startup-memory-budget-lib.sh"
@@ -65,8 +62,9 @@ FM_SHARED_DATA_MODE="444"
 FM_SHARED_CAPTAIN_FILE="captain-shared.md"
 
 # The receiver's refusal of a path outside fm_config_inherit_items, printed as
-# "error: <this>". This is wire text: every older remote code root prints exactly
-# this wording, and the sender recognizes that refusal by it, so never change it.
+# "error: <this>". Older remote code roots already print exactly this wire text
+# and bin/fm-remote-inherit-push.sh matches it as its header states, so never
+# change it.
 fm_inherit_undeclared_refusal() {  # <rel>
   printf 'path is not inherited material: %s\n' "$1"
 }
