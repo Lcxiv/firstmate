@@ -74,4 +74,4 @@ When that path updates the running firstmate's own instructions, it says so thro
   The nudge is a durable steering record, so a secondmate whose agent is mid-turn still receives it rather than losing it.
 - **`data/` is never carried.**
   Every home's `data/` is gitignored and therefore not tracked, so no fast-forward can move it between homes, manually or automatically.
-  Propagating shared captain material between homes is a separate, explicit path owned by `secondmate-provisioning`.
+  Propagating the declared shared data files between homes is a separate, explicit path owned by `secondmate-provisioning`.

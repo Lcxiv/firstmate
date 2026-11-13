@@ -41,8 +41,9 @@
 #          into each validated live secondmate home.
 #          SECONDMATE_SYNC lines report actionable skipped placement-specific
 #          syncs or inheritance failures for live secondmate homes, plus
-#          quarantine diagnostics for divergent shared captain-preference
-#          copies; no-op/current and successful updates stay quiet.
+#          quarantine diagnostics for divergent shared data file copies and
+#          a shared data file a remote code root does not declare yet;
+#          no-op/current and successful updates stay quiet.
 #          SECONDMATE_LIVENESS lines report only actionable failures from the
 #          recovery-grade state owned by bin/fm-backend.sh's
 #          fm_backend_agent_state: skipped distinguishes an existing ambiguous
