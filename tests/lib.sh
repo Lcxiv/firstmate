@@ -313,3 +313,13 @@ assert_absent() {
 assert_present() {
   [ -e "$1" ] || fail "$2"
 }
+
+# fm_test_file_mode <path>: the path's octal permission bits (for example 444),
+# or nothing when it cannot be read.
+fm_test_file_mode() {
+  if [ "$(uname)" = Darwin ]; then
+    stat -f %Lp "$1" 2>/dev/null
+  else
+    stat -c %a "$1" 2>/dev/null
+  fi
+}

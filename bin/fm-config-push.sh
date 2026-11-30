@@ -3,16 +3,18 @@
 # Usage: fm-config-push.sh [--help]
 #
 # Mid-session convergence for inherited local material such as
-# config/crew-dispatch.json, config/backend, or data/captain-shared.md updates.
+# config/crew-dispatch.json, config/backend, or shared data file updates.
 # This discovers live secondmate homes from state/*.meta, backfills
 # home= from data/secondmates.md for older meta records, and reuses the same
 # propagation machinery as bootstrap, but deliberately does not
 # fast-forward tracked files.
 # After a successful per-home propagation that changes any allowlisted config/*
 # item, local routes receive the generation-specific literal-content pointer from
-# fm-config-inherit-lib.sh. Remote routes receive one durable marked reread nudge
-# through their SSH route. Unchanged config and data/captain-shared.md-only
-# updates send no reread unless a previous send failure is pending for that home.
+# fm-config-inherit-lib.sh; unchanged config or shared-data-file-only updates
+# send them nothing. Remote routes receive one durable marked reread nudge
+# through their SSH route whenever any declared item, a shared data file
+# included, was pushed or removed. Either placement retries a pending earlier
+# send failure even when nothing changed.
 # Warnings-only skips exit 0; real propagation or reread-send errors exit non-zero.
 set -u
 
@@ -25,9 +27,10 @@ live secondmate home.
 
 This is local-material-only:
   - does not fast-forward tracked files
-  - after successful config/* changes, sends a local literal-content pointer or
-    one durable marked remote reread nudge
-    (no message when config is unchanged unless a previous send failure is pending)
+  - after successful config/* changes, sends a local home its literal-content
+    pointer; after any pushed or removed item, shared data files included,
+    sends a remote home one durable marked reread nudge
+    (otherwise no message unless a previous send failure is pending)
   - reports each live home and each inheritable item as pushed, unchanged,
     skipped, or error
   - exits non-zero for real propagation errors or reread-send failures

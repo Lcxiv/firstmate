@@ -41,8 +41,9 @@
 #          into each validated live secondmate home.
 #          SECONDMATE_SYNC lines report actionable skipped placement-specific
 #          syncs or inheritance failures for live secondmate homes, plus
-#          quarantine diagnostics for divergent shared captain-preference
-#          copies; no-op/current and successful updates stay quiet.
+#          quarantine diagnostics for divergent shared data file copies and
+#          a shared data file a remote code root does not declare yet;
+#          no-op/current and successful updates stay quiet.
 #          SECONDMATE_LIVENESS lines report only actionable failures from the
 #          recovery-grade state owned by bin/fm-backend.sh's
 #          fm_backend_agent_state: skipped distinguishes an existing ambiguous
@@ -508,7 +509,7 @@ secondmate_sync() {
   # Inheritance propagation: push the primary-authoritative local inheritance
   # surface into every VALIDATED live secondmate home swept above.
   # FF_SEEN_HOMES is exactly that set, and fm-config-inherit-lib.sh owns the
-  # declared config items plus data/captain-shared.md.
+  # declared config items and shared data files.
   # After a successful push that changes allowlisted config/* for an already-
   # running home, send its literal-content reread instruction pointer so the
   # live agent does not keep applying stale defaults. Spawn/respawn already
@@ -619,6 +620,11 @@ secondmate_sync() {
     if inherit_out=$(FM_CONFIG_INHERIT_LIVE=1 \
       "$SCRIPT_DIR/fm-remote-inherit-push.sh" "$id" "$remote_generation" 2>&1); then
       if printf '%s\n' "$inherit_out" | grep -Eq '^(pushed|removed):'; then nudge_needed=1; fi
+      # An item the remote code root does not declare yet was skipped while
+      # the rest converged; name it so the stale file is not silent.
+      printf '%s\n' "$inherit_out" | sed -n 's/^skipped: //p' | while IFS= read -r skipped; do
+        echo "SECONDMATE_SYNC: secondmate $id: skipped: remote inheritance on $remote_host left out $skipped"
+      done
     else
       echo "SECONDMATE_SYNC: secondmate $id: skipped: remote inheritance failed on $remote_host: $(first_line "$inherit_out")"
       converged=0
