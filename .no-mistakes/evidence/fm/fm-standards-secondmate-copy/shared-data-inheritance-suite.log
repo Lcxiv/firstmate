@@ -1,0 +1,18 @@
+ok - shared captain first copy converges, is read-only, and preserves local captain/learnings files
+ok - shared captain drift is quarantined collision-safely and repeated convergence is idempotent
+ok - missing primary shared file mirrors absence only after quarantining a local copy
+ok - unsafe shared captain artifacts are rejected and failure restores read-only mode
+ok - spawn convergence point propagates data/captain-shared.md from FM_DATA_OVERRIDE
+ok - bootstrap convergence point propagates data/captain-shared.md from FM_DATA_OVERRIDE
+ok - fm-config-push convergence point updates changed shared captain source bytes from FM_DATA_OVERRIDE
+ok - session-start digest renders data/captain-shared.md with the shared read-only label
+ok - standards copy is byte-exact, read-only, quiet when unchanged, and follows primary changes
+ok - a divergent local standards edit is quarantined, not lost, and the primary bytes win
+ok - removing the primary standards file mirrors absence after quarantining the downstream copy
+ok - a home pair with neither shared data file sees no change and no output
+ok - the captain header rule stays captain-only and one refused file does not block the other
+ok - symlinked standards sources and destinations are refused without writing through them
+ok - config reread instructions and messages never carry the standards file or its text
+ok - standards joins neither the session-start digest nor the startup-memory budget
+# all fm-shared-captain-inheritance tests passed
+exit=0

@@ -1,0 +1,151 @@
+Manual drive of bin/fm-config-push.sh (local second mate home) and bin/fm-remote-inherit.sh (this revision and the bin/ of 278570e) in a throwaway fixture; driver: manual-drive.sh.
+Note on step 7: the [exit 1] is the reread SEND being refused by firstmate's own gate guard (NO_MISTAKES_GATE is set for this validation agent, which must not message a fleet); the guard was left in place. The reread instruction was still written, and it is what the step inspects.
+
+### 1. Home with neither shared data file: push is a no-op for shared data
+$ fm-config-push.sh
+config-push: <tmp>/home -> live secondmate homes
+secondmate sm (/private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm):
+  crew-dispatch.json: unchanged
+  crew-harness: unchanged
+  backlog-backend: unchanged
+  backend: unchanged
+  herdr-presentation-spaces: unchanged
+  startup-memory-budget: unchanged
+  trace-context: unchanged - session-scoped
+  data/captain-shared.md: unchanged
+  data/standards.md: unchanged
+[exit 0]
+total 0
+drwxr-xr-x@  2 louiscondevaux  staff   64 Nov 30 08:31 .
+drwxr-xr-x@ 11 louiscondevaux  staff  352 Nov 30 08:31 ..
+
+### 2. Primary gains data/standards.md: byte-exact read-only copy downstream
+$ fm-config-push.sh
+config-push: <tmp>/home -> live secondmate homes
+secondmate sm (/private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm):
+  crew-dispatch.json: unchanged
+  crew-harness: unchanged
+  backlog-backend: unchanged
+  backend: unchanged
+  herdr-presentation-spaces: unchanged
+  startup-memory-budget: unchanged
+  trace-context: unchanged - session-scoped
+  data/captain-shared.md: unchanged
+  data/standards.md: pushed
+[exit 0]
+$ cmp <tmp>/home/data/standards.md <tmp>/sm/data/standards.md
+[exit 0]
+downstream mode: 444
+append to downstream copy: refused (read-only)
+
+### 3. Unchanged primary: second push reports unchanged
+$ fm-config-push.sh
+config-push: <tmp>/home -> live secondmate homes
+secondmate sm (/private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm):
+  crew-dispatch.json: unchanged
+  crew-harness: unchanged
+  backlog-backend: unchanged
+  backend: unchanged
+  herdr-presentation-spaces: unchanged
+  startup-memory-budget: unchanged
+  trace-context: unchanged - session-scoped
+  data/captain-shared.md: unchanged
+  data/standards.md: unchanged
+[exit 0]
+
+### 4. Primary changes standards: downstream follows
+$ fm-config-push.sh
+config-push: <tmp>/home -> live secondmate homes
+secondmate sm (/private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm):
+SECONDMATE_SYNC: secondmate home /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm: quarantined data/standards.md drift at /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm/data/.standards.md.quarantine.20261130T163111Z.d5413358bada0fa7a171e0f8f97d28031c73c1c8aa1a22de7175217d53093c24
+  crew-dispatch.json: unchanged
+  crew-harness: unchanged
+  backlog-backend: unchanged
+  backend: unchanged
+  herdr-presentation-spaces: unchanged
+  startup-memory-budget: unchanged
+  trace-context: unchanged - session-scoped
+  data/captain-shared.md: unchanged
+  data/standards.md: pushed - quarantined local drift at /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm/data/.standards.md.quarantine.20261130T163111Z.d5413358bada0fa7a171e0f8f97d28031c73c1c8aa1a22de7175217d53093c24
+[exit 0]
+$ cmp <tmp>/home/data/standards.md <tmp>/sm/data/standards.md
+[exit 0]
+
+### 5. Divergent local edit in the second mate home is quarantined, not lost
+$ fm-config-push.sh
+config-push: <tmp>/home -> live secondmate homes
+secondmate sm (/private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm):
+SECONDMATE_SYNC: secondmate home /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm: quarantined data/standards.md drift at /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm/data/.standards.md.quarantine.20261130T163111Z.beca3ef1b27e246cfc4c22acf01b56e3252b8d8c1ac8adbbb5ff16d9798242b0
+  crew-dispatch.json: unchanged
+  crew-harness: unchanged
+  backlog-backend: unchanged
+  backend: unchanged
+  herdr-presentation-spaces: unchanged
+  startup-memory-budget: unchanged
+  trace-context: unchanged - session-scoped
+  data/captain-shared.md: unchanged
+  data/standards.md: pushed - quarantined local drift at /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm/data/.standards.md.quarantine.20261130T163111Z.beca3ef1b27e246cfc4c22acf01b56e3252b8d8c1ac8adbbb5ff16d9798242b0
+[exit 0]
+$ cmp <tmp>/home/data/standards.md <tmp>/sm/data/standards.md
+[exit 0]
+downstream mode: 444
+files holding the local edit:
+<tmp>/sm/data/.standards.md.quarantine.20261130T163111Z.beca3ef1b27e246cfc4c22acf01b56e3252b8d8c1ac8adbbb5ff16d9798242b0
+
+### 6. Primary removes standards: absence mirrored, bytes kept in quarantine
+$ fm-config-push.sh
+config-push: <tmp>/home -> live secondmate homes
+secondmate sm (/private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm):
+SECONDMATE_SYNC: secondmate home /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm: quarantined data/standards.md drift at /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm/data/.standards.md.quarantine.20261130T163111Z.c0253a8761a877696dab25611527e5832f33c231431f569f712cb288290f2dd6
+  crew-dispatch.json: unchanged
+  crew-harness: unchanged
+  backlog-backend: unchanged
+  backend: unchanged
+  herdr-presentation-spaces: unchanged
+  startup-memory-budget: unchanged
+  trace-context: unchanged - session-scoped
+  data/captain-shared.md: unchanged
+  data/standards.md: pushed - mirrored primary absence after quarantining local copy at /private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm/data/.standards.md.quarantine.20261130T163111Z.c0253a8761a877696dab25611527e5832f33c231431f569f712cb288290f2dd6
+[exit 0]
+downstream data/standards.md: absent
+files holding the last primary bytes:
+<tmp>/sm/data/.standards.md.quarantine.20261130T163111Z.c0253a8761a877696dab25611527e5832f33c231431f569f712cb288290f2dd6
+
+### 7. Config change + standards change: reread artifacts never carry standards
+$ fm-config-push.sh
+config-push: <tmp>/home -> live secondmate homes
+secondmate sm (/private/var/folders/gp/phywrkfd3kj2jp2f764xmldw0000gn/T/fm-manual-drive.KZ3GLA/sm):
+  crew-dispatch.json: unchanged
+  crew-harness: pushed
+  backlog-backend: unchanged
+  backend: unchanged
+  herdr-presentation-spaces: unchanged
+  startup-memory-budget: unchanged
+  trace-context: unchanged - session-scoped
+  data/captain-shared.md: unchanged
+  data/standards.md: pushed
+CONFIG_REREAD: secondmate sm: send failed: error: no-mistakes gate agent must not drive the fleet (NO_MISTAKES_GATE set)
+[exit 1]
+reread instruction files:
+  .fm-inherited-config-reread.20261130T163111.00000001.nWhmgb
+  .fm-inherited-config-reread.20261130T163111.00000001.nWhmgb.pending
+no standards path or text in any state/reread artifact
+carries crew-harness: <tmp>/sm/state/.fm-inherited-config-reread.20261130T163111.00000001.nWhmgb
+
+### 8. Receiver wire agreement: this revision vs older code root 278570e
+-- new receiver: put data/standards.md
+pushed: data/standards.md
+[exit 0]
+   landed, mode 444, byte-exact
+-- new receiver: put data/undeclared.md
+error: path is not inherited material: data/undeclared.md
+[exit 1]
+   nothing written
+-- legacy receiver: put data/standards.md
+error: path is not inherited material: data/standards.md
+[exit 1]
+   nothing written
+-- legacy receiver: put data/undeclared.md
+error: path is not inherited material: data/undeclared.md
+[exit 1]
+   nothing written
